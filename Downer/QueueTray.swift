@@ -280,8 +280,19 @@ struct QueueTray: View {
         case .queued, .running:
             return other + [remove]
         case .failed, .cancelled:
-            return other + [SwipeAction(id: "retry", title: "Retry", systemImage: "arrow.clockwise", tint: .orange,
-                                handler: { onRetry(job.id) }), remove]
+            let retry = SwipeAction(
+                id: "retry", title: "Retry", systemImage: "arrow.clockwise", tint: .orange,
+                handler: { onRetry(job.id) })
+            // in the right-click menu only: the full text of a failure, for a bug report or a search
+            let copy = job.state == .failed ? job.errorReport.map { report in
+                [SwipeAction(
+                    id: "copy-error", title: "Copy Error", systemImage: "doc.on.doc", tint: .gray,
+                    handler: {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(report, forType: .string)
+                    }, menuOnly: true)]
+            } ?? [] : []
+            return other + [retry] + copy + [remove]
         case .done:
             return other + [SwipeAction(id: "reveal", title: "Show", systemImage: "folder", tint: .blue,
                                 handler: { onRevealJob(job.id) }), remove]
@@ -670,7 +681,7 @@ private struct JobRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)  // a failure reason may need a second line; the row height is fixed
                     .truncationMode(.tail)
-                    .help(detail)
+                    .help(tooltip)
                     .contentTransition(.numericText())
             }
             Spacer(minLength: 8)
@@ -682,6 +693,18 @@ private struct JobRow: View {
         .motion(Motion.quick, value: job.state)
         .motion(value: job.fraction)
         .accessibilityElement(children: .combine)
+        .accessibilityHint(errorLineForVoiceOver)
+    }
+
+    /// The row's detail, with yt-dlp's own words under a hint that replaced them.
+    private var tooltip: String {
+        guard job.state == .failed, let report = job.errorReport else { return detail }
+        return report
+    }
+
+    private var errorLineForVoiceOver: String {
+        guard job.state == .failed, let line = job.errorLine else { return "" }
+        return "yt-dlp said: \(line)"
     }
 
     @ViewBuilder
@@ -751,6 +774,7 @@ private struct PlaylistSection: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .contentTransition(.numericText())
+                            .help(job.state == .failed ? (job.errorReport ?? summary) : summary)
                     }
                     Spacer(minLength: 8)
                     if job.state == .needsChoice, let question = job.question {
@@ -991,5 +1015,15 @@ private struct MoveActions: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+extension DownloadJob {
+    /// A failed row's tooltip and what Copy Error copies: the row's reason and, when a hint was written in
+    /// place of yt-dlp's own words, those words under it. nil when there is no reason to show.
+    var errorReport: String? {
+        guard let detail else { return nil }
+        guard let errorLine, errorLine != detail else { return detail }
+        return detail + "\n\nyt-dlp: " + errorLine
     }
 }

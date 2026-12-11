@@ -29,6 +29,14 @@ and works on macOS 14 and later.
 
 https://github.com/user-attachments/assets/ce59fdfd-23f9-4584-b3f4-2466414c2a74
 
+## What's new in 2.2.2
+
+- **Sites without separate video and audio streams download again.** Downloads that failed with "yt-dlp may be out
+  of date" now fall back to a single file that holds both, or to the nearest resolution (#22).
+- **Best available** is a new Resolution choice with no limit (#23).
+- **Clearer messages** when no format fits. A failed download's tooltip shows yt-dlp's own error, and right-click →
+  **Copy Error** copies it.
+
 ## What's new in 2.2.1
 
 - **[Playlist folders.](#playlist-folders)** A whole playlist is saved in a folder named after it. Turn it off in
@@ -55,7 +63,7 @@ https://github.com/user-attachments/assets/ce59fdfd-23f9-4584-b3f4-2466414c2a74
 ### Downloading
 
 - **Video + audio**, **audio only** or **video only**.
-- **Resolution** from 240p up to 8K (capped at what the video offers), **container** (MP4, MKV, WebM or MOV),
+- **Resolution** from 240p up to 8K, or **Best available** with no limit (capped at what the video offers), **container** (MP4, MKV, WebM or MOV),
   **audio quality** (best, or capped at 128, 70 or 50 kbps) and **audio format** (keep the source, or convert to MP3,
   AAC or Opus).
 - **[Best Compatibility](#best-compatibility)** for H.264 + AAC MP4s that play everywhere.
@@ -303,6 +311,9 @@ Browser cookies are only used if you turn on [Sign-in](#signing-in-for-age-restr
 | A "Setup needed" banner | Open **Settings → Requirements** and press **Install** next to what is missing. |
 | **Install** is greyed out for ffmpeg | Install [Homebrew](https://brew.sh) first. |
 | Downloads suddenly stop working for a site, or "yt-dlp may be out of date" | Press **Update** next to `yt-dlp` in Settings → Requirements. Sites change often. |
+| "No format matches these settings" or "The format in your Extra arguments isn't offered" | Try another resolution, or **Best available**. If you set `-f` in [Extra arguments](#extra-yt-dlp-arguments), check it. Right-click the download → **Copy Error** to see yt-dlp's own message. |
+| "This site has no video-only stream" | The site only offers files with sound. Choose **Video + Audio**. |
+| "No audio-only stream here" | The site only offers files with video. With Audio Only, choose **MP3**, **AAC** or **Opus** as the audio format, and Downer takes the sound out. |
 | "YouTube wants you signed in" | Turn on [Sign in with a browser](#signing-in-for-age-restricted-or-bot-checked-videos). |
 | "Still blocked. Sign in to YouTube in …" | Sign in to the site in that browser, then press **Retry**. |
 | "Downer needs Full Disk Access to use Safari's sign-in" | Press **Open Full Disk Access Settings**, allow Downer, then quit and reopen it. Or pick another browser. |

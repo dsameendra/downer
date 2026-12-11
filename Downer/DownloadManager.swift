@@ -368,6 +368,7 @@ final class DownloadManager: ObservableObject {
         }
         jobs[i].state = .queued
         jobs[i].detail = nil
+        jobs[i].errorLine = nil
         idleTask?.cancel()
         // a link cancelled while it was still waiting for its choice asks again: without a choice,
         // yt-dlp would download the whole list
@@ -638,6 +639,7 @@ final class DownloadManager: ObservableObject {
         func stop(_ message: String) {
             jobs[i].state = .failed
             jobs[i].detail = message
+            jobs[i].errorLine = nil
             hadError = true
             status = message
             pump()  // a missing folder should not block the links that can still run
@@ -699,6 +701,7 @@ final class DownloadManager: ObservableObject {
         cookiePrefix = job.needsCookies ? (browser.map { "\($0.displayName) sign-in · " } ?? "") : ""
         jobs[i].state = .running
         jobs[i].detail = nil
+        jobs[i].errorLine = nil
         jobs[i].suggestsSignInSetting = false
         jobs[i].suggestsFullDiskAccess = false
         runningID = id
@@ -828,11 +831,19 @@ final class DownloadManager: ObservableObject {
         let usedCookies = jobs[i].needsCookies
         // a sign-in ERROR in the run triggers the cookie retry (see requiresSignIn); the hint agrees with it
         let signInSeen = failedRun && ErrorHint.requiresSignIn(errorLog)
+        let options = jobs[i].options
         let hint = failedRun
             ? ErrorHint.forFailedRun(errorLog, cookiesBrowser: currentBrowser, usedCookies: usedCookies)
-                .map { $0.resolvingMissingBrowser(cookiesEnabled: UserDefaults.standard.bool(forKey: "cookiesEnabled")) }
+                .map {
+                    $0.resolvingMissingBrowser(cookiesEnabled: UserDefaults.standard.bool(forKey: "cookiesEnabled"))
+                        .resolvingFormat(
+                            type: options.type, extraArguments: options.extraArguments,
+                            extractsAudio: options.audioFormat != "source")
+                }
             : nil
         let lastErrorReason = errorLog.lastError.map { PlaylistTracker.reason(from: $0) }
+        // a hint replaces yt-dlp's words in the row, so keep them for its tooltip and Copy Error
+        let errorLine = hint == nil ? nil : lastErrorReason
         let failedItems = jobs[i].playlist?.failed ?? []
         let action = QueueLogic.nextAction(
             FinishFacts(
@@ -873,6 +884,8 @@ final class DownloadManager: ObservableObject {
                 jobs[i].state = .failed
                 jobs[i].detail = "\(playlist.doneCount) of \(playlist.total) downloaded."
                     + (hint.map { " " + $0.message } ?? "")
+                // "3 of 5 downloaded." never carries yt-dlp's words, hint or not
+                jobs[i].errorLine = lastErrorReason
                 jobs[i].suggestsSignInSetting = hint?.needsSignInSetting ?? false
                 jobs[i].suggestsFullDiskAccess = hint?.needsFullDiskAccess ?? false
                 hadError = true
@@ -885,6 +898,7 @@ final class DownloadManager: ObservableObject {
             jobs[i].state = .failed
             jobs[i].detail =
                 hint?.message ?? lastErrorReason ?? "Failed (code \(code))"
+            jobs[i].errorLine = errorLine
             jobs[i].suggestsSignInSetting = hint?.needsSignInSetting ?? false
             jobs[i].suggestsFullDiskAccess = hint?.needsFullDiskAccess ?? false
             hadError = true

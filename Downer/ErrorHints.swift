@@ -17,8 +17,26 @@ enum ErrorHint: Equatable {
     case keychain(browser: CookieBrowser?)
     case browserNotFound(browser: CookieBrowser?)
     case outdated
+    /// yt-dlp found no format that fits: see `FormatProblem` for why, as far as Downer can tell.
+    case formatUnavailable(FormatProblem)
     case rateLimited
     case unavailable
+
+    /// Why no format fitted. `classify` only knows `.settings`; `resolvingFormat` narrows it with the job's options.
+    enum FormatProblem: Equatable {
+        /// Downer's own choices (resolution, container, quality) found nothing.
+        case settings
+        /// A Video Only job on a site that offers no video-only stream (Downer never falls back to one with sound).
+        case videoOnly
+        /// An Audio Only job with an audio format chosen: Downer already falls back to any file with sound,
+        /// so the video has none.
+        case noAudio
+        /// An Audio Only job with Source, which saves audio-only streams as they come and never extracts:
+        /// the site has none, and choosing an audio format would take the sound out of a combined file.
+        case noAudioStream
+        /// The person's own format selector in Extra arguments, which overrides Downer's.
+        case customFormat
+    }
 
     /// Looks for known yt-dlp phrases (case-insensitive). Problems reading the browser's
     /// cookies are checked before sign-in, because they explain why a sign-in still failed.
@@ -41,12 +59,8 @@ enum ErrorHint: Equatable {
             return .signIn(browser: cookiesBrowser, usedCookies: usedCookies, youtube: text.contains("[youtube"))
         }
         if has("rate-limited by youtube", "try again later") { return .rateLimited }
-        if has(
-            "requested format is not available", "http error 403", "n challenge solving failed",
-            "signature solving failed")
-        {
-            return .outdated
-        }
+        if has("http error 403") || Self.solvingFailed(text) { return .outdated }
+        if has("requested format is not available") { return .formatUnavailable(.settings) }
         if has("video unavailable", "private video", "this video is not available") { return .unavailable }
         return nil
     }
@@ -84,7 +98,35 @@ enum ErrorHint: Equatable {
         // a sign-in warning must not hide another warning's hint (an outdated yt-dlp, say)
         let otherWarnings = log.warnings.filter { hint($0)?.isSignIn != true }
         let fallback = [last, hint(log.errors.joined(separator: "\n")), hint(otherWarnings.joined(separator: "\n"))]
-        return fallback.compactMap { $0 }.first { !$0.isSignIn }
+        let found = fallback.compactMap { $0 }.first { !$0.isSignIn }
+        // On YouTube a failed signature or n challenge hides formats, so "requested format is not available"
+        // next to it means yt-dlp is out of date, not that the settings ask for too much.
+        if case .formatUnavailable? = found, solvingFailed(log.text.lowercased()) { return .outdated }
+        return found
+    }
+
+    /// yt-dlp could not solve YouTube's signature or n challenge (`text` already lowercased).
+    nonisolated private static func solvingFailed(_ text: String) -> Bool {
+        text.contains("n challenge solving failed") || text.contains("signature solving failed")
+    }
+
+    /// Narrows a format hint with what the job asked for: the person's own format selector in Extra
+    /// arguments comes after Downer's and wins, so it is the likelier cause; then Video Only, which needs a
+    /// video-only stream. Other hints are returned unchanged.
+    /// `extractsAudio`: an Audio Only job converts to a chosen format (anything but Source).
+    nonisolated func resolvingFormat(
+        type: DownloadType, extraArguments: [String], extractsAudio: Bool = true
+    ) -> ErrorHint {
+        guard case .formatUnavailable = self else { return self }
+        if Self.choosesFormat(extraArguments) { return .formatUnavailable(.customFormat) }
+        if case .video = type { return .formatUnavailable(.videoOnly) }
+        if case .audio = type { return .formatUnavailable(extractsAudio ? .noAudio : .noAudioStream) }
+        return .formatUnavailable(.settings)
+    }
+
+    /// Whether Extra arguments pick a format themselves (see `ExtraArguments.choosesFormat`).
+    nonisolated static func choosesFormat(_ tokens: [String]) -> Bool {
+        ExtraArguments.choosesFormat(tokens)
     }
 
     /// A sign-in hint with no browser means Sign-in was off, unless it is on and its browser is gone.
@@ -120,6 +162,16 @@ enum ErrorHint: Equatable {
             return "Couldn't find \(Self.name(browser))'s cookies. Open \(Self.name(browser)), sign in, then retry."
         case .outdated:
             return "yt-dlp may be out of date. Update it in Settings."
+        case .formatUnavailable(.settings):
+            return "No format matches these settings."
+        case .formatUnavailable(.videoOnly):
+            return "This site has no video-only stream. Use Video + Audio."
+        case .formatUnavailable(.noAudio):
+            return "This video has no sound, so there's no audio to save."
+        case .formatUnavailable(.noAudioStream):
+            return "No audio-only stream here. Choose MP3, AAC or Opus to extract it."
+        case .formatUnavailable(.customFormat):
+            return "The format in your Extra arguments isn't offered. Check Settings."
         case .rateLimited:
             return "The site is limiting requests. Try again later."
         case .unavailable:

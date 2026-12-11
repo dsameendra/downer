@@ -208,7 +208,58 @@ struct SignInTriggerTests {
             "WARNING: [youtube] x: Sign in to confirm you're not a bot. Use --cookies-from-browser",
             "ERROR: [youtube] x: Requested format is not available. Use --list-formats for a list of available formats")
         #expect(!ErrorHint.requiresSignIn(l))
-        #expect(ErrorHint.forFailedRun(l, cookiesBrowser: .firefox, usedCookies: false) == .outdated)
+        #expect(ErrorHint.forFailedRun(l, cookiesBrowser: .firefox, usedCookies: false) == .formatUnavailable(.settings))
+    }
+
+    /// #22: a format error says so, unless yt-dlp also failed a YouTube challenge (then it is out of date).
+    @Test func aFormatErrorIsNotCalledOutdated() {
+        let format = "ERROR: [generic] x: Requested format is not available. Use --list-formats for a list of available formats"
+        #expect(ErrorHint.forFailedRun(log(format), cookiesBrowser: nil, usedCookies: false) == .formatUnavailable(.settings))
+        for challenge in [
+            "WARNING: [youtube] x: n challenge solving failed: Some formats may be missing",
+            "WARNING: [youtube] x: Signature solving failed: Some formats may be missing",
+            "ERROR: [youtube] y: n challenge solving failed",
+        ] {
+            let l = log(challenge, format)
+            #expect(ErrorHint.forFailedRun(l, cookiesBrowser: nil, usedCookies: false) == .outdated, "\(challenge)")
+            #expect(!ErrorHint.requiresSignIn(l))
+        }
+        // the job's options narrow it afterwards, as DownloadManager does
+        let h = ErrorHint.forFailedRun(log(format), cookiesBrowser: nil, usedCookies: false)
+        #expect(h?.resolvingFormat(type: .video, extraArguments: []) == .formatUnavailable(.videoOnly))
+        #expect(h?.resolvingFormat(type: .both, extraArguments: ["--format", "bv"]) == .formatUnavailable(.customFormat))
+    }
+
+    /// A playlist whose videos hit the format error: the run's hint names the format, not yt-dlp.
+    @Test func aPlaylistOfFormatErrors() {
+        let l = log(
+            "ERROR: [generic] a: Requested format is not available. Use --list-formats for a list of available formats",
+            "WARNING: [generic] b: Falling back on generic information extractor",
+            "ERROR: [generic] b: Requested format is not available. Use --list-formats for a list of available formats")
+        #expect(!ErrorHint.requiresSignIn(l))
+        #expect(ErrorHint.forFailedRun(l, cookiesBrowser: nil, usedCookies: false) == .formatUnavailable(.settings))
+        // the last error decides, as for every other hint
+        let mixed = log(
+            "ERROR: [youtube] a: Video unavailable",
+            "ERROR: [youtube] b: Requested format is not available. Use --list-formats for a list of available formats")
+        #expect(ErrorHint.forFailedRun(mixed, cookiesBrowser: nil, usedCookies: false) == .formatUnavailable(.settings))
+    }
+
+    /// What a failed row's tooltip shows and Copy Error copies.
+    @Test func errorReport() {
+        var job = DownloadJob(url: "https://example.com/v", options: .current(UserDefaults(suiteName: "DownerTests.report")!))
+        #expect(job.errorReport == nil)
+        job.detail = "Destination folder not found."
+        #expect(job.errorReport == "Destination folder not found.")
+        job.detail = ErrorHint.formatUnavailable(.settings).message
+        job.errorLine = "Requested format is not available. Use --list-formats for a list of available formats"
+        #expect(job.errorReport == """
+            No format matches these settings.
+
+            yt-dlp: Requested format is not available. Use --list-formats for a list of available formats
+            """)
+        job.errorLine = job.detail  // no hint replaced it: say it once
+        #expect(job.errorReport == job.detail)
     }
 
     /// One item hit an age check, but the run's last error says yt-dlp is out of date: say that.

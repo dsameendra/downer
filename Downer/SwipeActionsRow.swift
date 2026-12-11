@@ -16,11 +16,15 @@ struct SwipeAction: Identifiable {
     let systemImage: String
     let tint: Color
     let handler: () -> Void
+    /// Only in the right-click menu and VoiceOver's actions, never revealed by a swipe (Copy Error, say).
+    var menuOnly = false
 }
 
-/// `actions` read left to right; the last one is what a full swipe triggers.
+/// `actions` read left to right; the last one a swipe reveals is what a full swipe triggers.
 struct SwipeActionsRow<Content: View>: View {
     let actions: [SwipeAction]
+    /// What a swipe reveals: every action that is not menu-only.
+    private var swipeable: [SwipeAction] { actions.filter { !$0.menuOnly } }
     let isOpen: Bool
     let onOpenChange: (Bool) -> Void
     @ViewBuilder var content: () -> Content
@@ -38,7 +42,7 @@ struct SwipeActionsRow<Content: View>: View {
     private let edge: CGFloat = 4
 
     private var restWidth: CGFloat {
-        SwipeActionLayout.restingWidth(count: actions.count, chip: chip, spacing: spacing) + edge * 2
+        SwipeActionLayout.restingWidth(count: swipeable.count, chip: chip, spacing: spacing) + edge * 2
     }
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
@@ -77,9 +81,9 @@ struct SwipeActionsRow<Content: View>: View {
     private var actionStrip: some View {
         let revealed = max(0, -offset)
         let widths = SwipeActionLayout.widths(
-            count: actions.count, revealed: max(0, revealed - edge * 2), chip: chip, spacing: spacing)
+            count: swipeable.count, revealed: max(0, revealed - edge * 2), chip: chip, spacing: spacing)
         return HStack(spacing: spacing) {
-            ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
+            ForEach(Array(swipeable.enumerated()), id: \.element.id) { index, action in
                 VStack(spacing: 2) {
                     Image(systemName: action.systemImage).font(.system(size: 14, weight: .semibold))
                     Text(action.title).font(.system(size: 10, weight: .semibold)).lineLimit(1)
@@ -139,7 +143,7 @@ struct SwipeActionsRow<Content: View>: View {
     }
 
     private func commit() {
-        guard let primary = actions.last else { return close() }
+        guard let primary = swipeable.last else { return close() }
         committing = true
         driver.onFinish = {
             driver.onFinish = {}

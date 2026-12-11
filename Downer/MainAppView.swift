@@ -52,9 +52,9 @@ struct MainAppView: View {
     }
 
     // MARK: – constants
-    private let resolutionOptions = [
-        "4320", "2160", "1080", "720", "480", "360", "240",
-    ]
+    private let resolutionOptions: [(label: String, value: String)] =
+        [("Best available", JobOptions.bestResolution)]
+        + ["4320", "2160", "1080", "720", "480", "360", "240"].map { ("\($0)p", $0) }
     private let videoFormatOptions = ["mp4", "mkv", "webm", "mov"]
 
     private let audioQualityOptions: [(label: String, value: String)] = [
@@ -299,11 +299,16 @@ struct MainAppView: View {
                 OptionGroup(title: "Video") {
                     OptionRow(
                         title: "Resolution",
-                        options: resolutionOptions.map { "\($0)p" },
+                        options: resolutionOptions.map { $0.label },
                         selection: Binding(
-                            get: { "\(selectedResolution)p" },
-                            set: {
-                                selectedResolution = $0.replacingOccurrences(of: "p", with: "")
+                            get: {
+                                // an unknown stored value shows as the default, 1080p
+                                resolutionOptions.first(where: { $0.value == selectedResolution })?.label ?? "1080p"
+                            },
+                            set: { newLabel in
+                                if let option = resolutionOptions.first(where: { $0.label == newLabel }) {
+                                    selectedResolution = option.value
+                                }
                             }
                         )
                     )
@@ -430,7 +435,7 @@ struct MainAppView: View {
                         icon: "video.fill",
                         title: "Video formats and quality",
                         description:
-                            "In Video modes, the highest-quality video track up to your selected resolution is fetched and packaged in your chosen container."
+                            "In Video modes, the highest-quality video up to your selected resolution (or the best there is, with Best available) is fetched and packaged in your chosen container."
                     )
                     InfoRow(
                         icon: "checkmark.seal",

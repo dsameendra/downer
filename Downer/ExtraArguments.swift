@@ -258,6 +258,51 @@ enum ExtraArguments {
         return .init(reason: "Not supported in Downer: \(shown). \(generic)")
     }
 
+    /// Whether the tokens pick a format themselves: `-f`/`--format`, or a preset alias that sets one
+    /// (`-t mp3`, `-t aac`). Reads options the way `check` does, so every spelling it accepts counts:
+    /// `-f X`, `-fX`, `-4f X` (a bundle), `--format=X`, `-tmp3`, `--preset-alias=aac`. A value is never
+    /// read as an option (`--sub-langs -fr` picks no format).
+    nonisolated static func choosesFormat(_ rawTokens: [String]) -> Bool {
+        let formatPresets: Set<String> = ["mp3", "aac"]
+        let tokens = rawTokens.map(normalize)
+        var i = 0
+        while i < tokens.count {
+            let token = tokens[i]
+            i += 1
+            guard token.hasPrefix("-"), token != "-", token != "--" else { continue }
+            var option: Option?
+            var value: String?
+            if token.hasPrefix("--") {
+                let parts = token.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                option = longOptions[String(parts[0])]
+                if parts.count == 2 { value = String(parts[1]) }
+            } else {
+                // a bundle (-4f): the first letter that takes a value ends it, and the rest is that value
+                let letters = Array(token.dropFirst())
+                for (index, letter) in letters.enumerated() {
+                    option = shortOptions[letter]
+                    guard let found = option else { break }
+                    if found.takesValue {
+                        let attached = String(letters[(index + 1)...])
+                        if !attached.isEmpty { value = attached }
+                        break
+                    }
+                }
+            }
+            guard let option, option.takesValue else { continue }
+            if value == nil {
+                guard i < tokens.count else { break }
+                value = tokens[i]
+                i += 1
+            }
+            if option.names.contains("--format") { return true }
+            if option.names.contains("--preset-alias"), formatPresets.contains((value ?? "").lowercased()) {
+                return true
+            }
+        }
+        return false
+    }
+
     /// The tokens to hand to yt-dlp, or why they were refused.
     nonisolated static func check(_ rawTokens: [String]) -> Result<[String], ExtraArgumentsError> {
         let tokens = rawTokens.map(normalize)

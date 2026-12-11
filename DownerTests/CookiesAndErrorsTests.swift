@@ -59,13 +59,76 @@ struct ErrorHintTests {
     }
 
     @Test func outdated() {
-        for text in [
-            "Requested format is not available", "HTTP Error 403: Forbidden",
-            "n challenge solving failed", "Signature solving failed",
-        ] {
+        for text in ["HTTP Error 403: Forbidden", "n challenge solving failed", "Signature solving failed"] {
             #expect(hint(text) == .outdated, "\(text)")
         }
         #expect(ErrorHint.outdated.message == "yt-dlp may be out of date. Update it in Settings.")
+    }
+
+    /// #22: a site without the streams the settings ask for is not an outdated yt-dlp.
+    @Test func formatUnavailable() {
+        let text = "ERROR: [generic] x: Requested format is not available. Use --list-formats for a list of available formats"
+        #expect(hint(text) == .formatUnavailable(.settings))
+        #expect(hint(text.uppercased()) == .formatUnavailable(.settings))
+        // next to a failed challenge (or a 403) it is yt-dlp after all
+        #expect(hint(text + "\nWARNING: [youtube] x: n challenge solving failed") == .outdated)
+        #expect(hint(text + "\nWARNING: [youtube] x: Signature solving failed") == .outdated)
+        #expect(hint(text + "\nERROR: HTTP Error 403: Forbidden") == .outdated)
+    }
+
+    @Test func formatMessages() {
+        #expect(ErrorHint.formatUnavailable(.settings).message == "No format matches these settings.")
+        #expect(ErrorHint.formatUnavailable(.videoOnly).message == "This site has no video-only stream. Use Video + Audio.")
+        #expect(ErrorHint.formatUnavailable(.noAudio).message == "This video has no sound, so there's no audio to save.")
+        #expect(ErrorHint.formatUnavailable(.noAudioStream).message
+            == "No audio-only stream here. Choose MP3, AAC or Opus to extract it.")
+        #expect(ErrorHint.formatUnavailable(.customFormat).message
+            == "The format in your Extra arguments isn't offered. Check Settings.")
+        for problem in [ErrorHint.FormatProblem.settings, .videoOnly, .noAudio, .noAudioStream, .customFormat] {
+            let h = ErrorHint.formatUnavailable(problem)
+            #expect(h.message.count <= 70, "\(h.message)")
+            #expect(!h.isSignIn && !h.needsSignInSetting && !h.needsFullDiskAccess)
+        }
+    }
+
+    @Test func formatHintFollowsTheJob() {
+        let h = ErrorHint.formatUnavailable(.settings)
+        #expect(h.resolvingFormat(type: .both, extraArguments: []) == .formatUnavailable(.settings))
+        #expect(h.resolvingFormat(type: .audio, extraArguments: []) == .formatUnavailable(.noAudio))
+        // Source never extracts: the site has no audio-only stream, and a chosen format would extract one
+        #expect(h.resolvingFormat(type: .audio, extraArguments: [], extractsAudio: false)
+            == .formatUnavailable(.noAudioStream))
+        #expect(h.resolvingFormat(type: .both, extraArguments: [], extractsAudio: false) == .formatUnavailable(.settings))
+        #expect(h.resolvingFormat(type: .video, extraArguments: []) == .formatUnavailable(.videoOnly))
+        // the person's own -f comes after Downer's and wins, so it is named first, even for Video Only
+        for type in DownloadType.allCases {
+            #expect(h.resolvingFormat(type: type, extraArguments: ["-f", "bv*+ba"]) == .formatUnavailable(.customFormat))
+        }
+        // options that don't select a format change nothing
+        #expect(h.resolvingFormat(type: .both, extraArguments: ["-S", "res:720", "--format-sort-force"])
+            == .formatUnavailable(.settings))
+        // other hints are left alone
+        #expect(ErrorHint.outdated.resolvingFormat(type: .video, extraArguments: ["-f", "b"]) == .outdated)
+        #expect(ErrorHint.unavailable.resolvingFormat(type: .video, extraArguments: []) == .unavailable)
+    }
+
+    @Test func choosesFormat() {
+        for tokens in [
+            ["-f", "b"], ["--format", "bv*+ba/b"], ["-fbestvideo[height<=720]"], ["--format=b"],
+            ["-t", "mp3"], ["--preset-alias", "AAC"], ["--preset-alias=mp3"], ["--embed-subs", "-f", "b"],
+            // bundles, as ExtraArguments.check accepts them
+            ["-4f", "b"], ["-xf", "ba"], ["-4fb"], ["-tmp3"], ["-4t", "aac"],
+        ] {
+            #expect(ErrorHint.choosesFormat(tokens), "\(tokens)")
+        }
+        for tokens in [
+            [], ["-S", "res"], ["--format-sort", "res"], ["--format-sort-force"], ["-t", "mp4"],
+            ["--preset-alias=mkv"], ["--merge-output-format", "mkv"], ["-F"],
+            // a value that looks like an option is still a value
+            ["--sub-langs", "-fr"], ["-4t", "mp4"],
+        ] {
+            #expect(!ErrorHint.choosesFormat(tokens), "\(tokens)")
+        }
     }
 
     @Test func rateLimitedAndUnavailable() {
@@ -107,6 +170,8 @@ struct ErrorHintTests {
             .signIn(browser: nil, usedCookies: false), .signIn(browser: .brave, usedCookies: true),
             .safariAccess, .keychain(browser: .brave), .browserNotFound(browser: .chromium),
             .outdated, .rateLimited, .unavailable, .signInBrowserMissing,
+            .formatUnavailable(.settings), .formatUnavailable(.videoOnly), .formatUnavailable(.noAudio),
+            .formatUnavailable(.noAudioStream), .formatUnavailable(.customFormat),
         ]
         for hint in all { #expect(hint.message.count <= 80, "\(hint.message)") }
     }
