@@ -93,18 +93,33 @@ enum YtDlpArguments {
         only.map { ["--playlist-items", $0.map(String.init).joined(separator: ",")] } ?? []
     }
 
+    /// The `-f` choice and the options that go with it. Every selector ends in fallbacks, because many sites
+    /// offer no separate video and audio streams, or leave a format's height, codecs or bitrate unknown:
+    /// - `<=?` also accepts a format whose height or bitrate is unknown (`<=` alone would rule it out).
+    /// - Video + Audio: the best video-only stream within the height limit plus audio (as before); else the
+    ///   best combined file within the limit; else the smallest one above it (#22).
+    /// - Video Only: video-only streams only, never a combined file (that would bring sound with it); the
+    ///   smallest one above the limit if nothing fits.
+    /// - Audio Only: audio-only streams; with an audio format chosen (so `--extract-audio` runs), else the
+    ///   sound of a combined file. Source never extracts, so it takes audio-only streams only.
     nonisolated static func formatArguments(for o: JobOptions) -> [String] {
         func abr(_ quality: String) -> Int? { Int(quality.replacingOccurrences(of: "k", with: "")) }
-        let audioFilter = abr(o.audioQuality).map { "bestaudio[abr<=\($0)][vcodec=none]" } ?? "bestaudio"
+        let audioCap = abr(o.audioQuality)
+        // the best audio within the bitrate limit, else the best audio
+        let audio = audioCap.map { "ba[abr<=?\($0)]/ba" } ?? "ba"
 
         switch o.type {
         case .audio:
-            var args = ["-f", audioFilter]
-            if o.audioFormat != "source" {  // transcode only if asked
-                args += ["--extract-audio", "--audio-format", o.audioFormat]
-                if let rate = abr(o.audioQuality), rate <= 160 {
-                    args += ["--audio-quality", o.audioQuality]
-                }
+            // Source: the audio-only stream saved as it came, with no ffmpeg step (as before 2.2.2). A site
+            // that only offers files with video in them fails here, and the hint says to pick an audio
+            // format: extracting with `-x` and no format would re-encode some codecs to MP3, rename the file
+            // (so a second run downloads it again) and leave a half-written file if cancelled mid-way.
+            if o.audioFormat == "source" { return ["-f", audio] }
+            // A format is chosen, so `-x` runs anyway: it can take the sound out of a combined file too,
+            // but not out of a silent one (an unknown audio codec is let through).
+            var args = ["-f", audio + "/b[acodec!=?none]", "--extract-audio", "--audio-format", o.audioFormat]
+            if let rate = audioCap, rate <= 160 {
+                args += ["--audio-quality", o.audioQuality]
             }
             return args
         case .video, .both:
@@ -112,22 +127,44 @@ enum YtDlpArguments {
             // default sort picks on YouTube (merge or remux fails), so it needs H.264 + AAC too.
             let container = o.compatibilityH264 ? "mp4" : o.container
             let wantsH264 = o.compatibilityH264 || container == "mov"
-            let height = "height<=\(o.resolution)"
+            let limit = maxHeight(o.resolution).map { "[height<=?\($0)]" }
+            // Above the limit, the H.264 sort ranks H.264 first, so "worst" would pick another codec:
+            // try the smallest H.264 one first.
+            let h264 = wantsH264 ? "[vcodec~='^(avc|h264)']" : nil
             if o.type == .video {
-                var args = ["-f", "bestvideo[\(height)][acodec=none]", "--remux-video", container]
+                var selector = "bv" + (limit ?? "")
+                if limit != nil { selector += (h264.map { "/wv" + $0 } ?? "") + "/wv" }
+                var args = ["-f", selector, "--remux-video", container]
                 if wantsH264 { args += ["-S", "vcodec:h264,lang,quality,res,fps,hdr:12"] }
                 return args
             }
+            let withAudio = audioCap == nil ? "+ba" : "+(\(audio))"
+            let selector: String
+            if let limit {
+                selector = "bv\(limit)\(withAudio)/b\(limit)"
+                    + (h264.map { "/wv*\($0)\(withAudio)" } ?? "") + "/wv*\(withAudio)/w"
+            } else {
+                selector = "bv*\(withAudio)/b"  // yt-dlp's own default
+            }
             // WebM only holds VP8/VP9/AV1 + Opus/Vorbis; "webm/mkv" lets yt-dlp fall back to
             // MKV instead of failing when a site only offers H.264/AAC.
-            var args = [
-                "-f", "bestvideo[\(height)]+\(audioFilter)",
-                "--merge-output-format", container == "webm" ? "webm/mkv" : container,
-            ]
+            var args = ["-f", selector, "--merge-output-format", container == "webm" ? "webm/mkv" : container]
+            // A combined file is not merged, so it keeps the site's container. Only MKV holds every codec,
+            // so only MKV is remuxed: remuxing to MP4, MOV or WebM fails for some codecs, which would turn a
+            // working download into an error.
+            if container == "mkv" { args += ["--remux-video", "mkv"] }
             // yt-dlp's `-t mp4` sort, but keeping our height cap.
             if wantsH264 { args += ["-S", "vcodec:h264,lang,quality,res,fps,hdr:12,acodec:aac"] }
             return args
         }
+    }
+
+    /// The height limit for a Resolution value: nil for Best available. Anything else that is not a
+    /// positive number (an odd value left in the settings) means the default, 1080.
+    nonisolated static func maxHeight(_ resolution: String) -> Int? {
+        if resolution == JobOptions.bestResolution { return nil }
+        if let h = Int(resolution), h > 0 { return h }
+        return 1080
     }
 }
 

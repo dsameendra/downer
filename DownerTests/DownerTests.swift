@@ -142,23 +142,23 @@ struct YtDlpArgumentsTests {
 
     @Test func formatBoth() {
         #expect(YtDlpArguments.formatArguments(for: options(.both)) == [
-            "-f", "bestvideo[height<=1080]+bestaudio", "--merge-output-format", "mp4"])
+            "-f", "bv[height<=?1080]+ba/b[height<=?1080]/wv*+ba/w", "--merge-output-format", "mp4"])
     }
 
     @Test func formatVideo() {
         #expect(YtDlpArguments.formatArguments(for: options(.video)) == [
-            "-f", "bestvideo[height<=1080][acodec=none]", "--remux-video", "mp4"])
+            "-f", "bv[height<=?1080]/wv", "--remux-video", "mp4"])
     }
 
     @Test func formatAudio() {
         var o = options(.audio)
         #expect(YtDlpArguments.formatArguments(for: o) == [
-            "-f", "bestaudio", "--extract-audio", "--audio-format", "opus"])
+            "-f", "ba/b[acodec!=?none]", "--extract-audio", "--audio-format", "opus"])
         o.audioQuality = "128k"
         #expect(YtDlpArguments.formatArguments(for: o) == [
-            "-f", "bestaudio[abr<=128][vcodec=none]", "--extract-audio", "--audio-format", "opus",
+            "-f", "ba[abr<=?128]/ba/b[acodec!=?none]", "--extract-audio", "--audio-format", "opus",
             "--audio-quality", "128k"])
         o.audioFormat = "source"
-        #expect(YtDlpArguments.formatArguments(for: o) == ["-f", "bestaudio[abr<=128][vcodec=none]"])
+        #expect(YtDlpArguments.formatArguments(for: o) == ["-f", "ba[abr<=?128]/ba"])
     }
 }

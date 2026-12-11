@@ -33,7 +33,7 @@ Lives in the menu bar and a global shortcut, and shares one set of remembered de
 
 - Download types: Video + Audio, Audio only, Video only.
 - A queue: any number of links, added at any time, run one at a time in order. Each link keeps the settings it had when added. Playlists expand into one row per video with retry for failures. Network errors (including HTTP 503) retry once automatically. Cancelling a link that is still being looked up stops the look-up.
-- Video: resolution, container (MP4, MKV, WebM, MOV), and Best Compatibility (H.264 + AAC in MP4). Audio: quality (source, up to N kbps), format (source, MP3, AAC/M4A, Opus).
+- Video: resolution (240p to 8K, or Best available), container (MP4, MKV, WebM, MOV), and Best Compatibility (H.264 + AAC in MP4). Audio: quality (source, up to N kbps), format (source, MP3, AAC/M4A, Opus).
 - Browser sign-in is opt-in and used only when a site requires it; Downer never stores cookies. Downer updates itself through Sparkle, waiting for downloads to finish.
 - Persistent defaults via AppStorage; all existing behavior and copy stay.
 - Dark and light mode both required.

@@ -2,6 +2,19 @@
 
 Downloads and full notes for every version are on the [Releases](https://github.com/dsameendra/Downer/releases) page.
 
+## 2.2.2
+
+- **Sites without separate video and audio streams download again.** Downloads that failed with "yt-dlp may be out
+  of date" now fall back to a file that holds both, or to the nearest resolution. YouTube picks the same formats as
+  before (#22).
+- **Best available** is a new Resolution choice with no limit. 1080p is still the default (#23).
+- **Clearer messages** when no format fits, instead of "yt-dlp may be out of date". A failed download's tooltip shows
+  yt-dlp's own error, and right-click → **Copy Error** copies it (#22).
+- Audio Only with MP3, AAC or Opus also takes the sound from a file that holds both. "Source (no transcode)" still
+  saves the audio stream as it comes, and says to choose a format when a site has no audio-only stream.
+
+Details: [`docs/release-notes/2.2.2.md`](docs/release-notes/2.2.2.md).
+
 ## 2.2.1
 
 - **Playlist folders.** A whole playlist is saved in a folder named after it. Turn it off in

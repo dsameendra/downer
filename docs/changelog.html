@@ -59,6 +59,7 @@
     <h1>What changed in Downer.</h1>
     <p class="lede">Every release, newest first. Downer checks for updates itself, and you can turn that off in Settings.</p>
     <ul class="jump" aria-label="Releases">
+      <li><a href="#v2-2-2">2.2.2</a></li>
       <li><a href="#v2-2-1">2.2.1</a></li>
       <li><a href="#v2-2-0">2.2.0</a></li>
       <li><a href="#v2-1-0">2.1.0</a></li>
@@ -71,6 +72,19 @@
 
 <section class="log">
   <div class="wrap log-wrap">
+    <article class="release" id="v2-2-2">
+      <header>
+        <h2>Downer 2.2.2</h2>
+        <p class="meta"><span class="tag">More sites, Best available</span> <time datetime="2026-12-11">11 December 2026</time> <a href="https://github.com/dsameendra/Downer/releases/tag/v2.2.2">Release page</a></p>
+      </header>
+      <ul>
+      <li><strong>Sites without separate video and audio streams download again.</strong> Downloads that failed with &ldquo;yt-dlp may be out of date&rdquo; now fall back to a single file that holds both, or to the nearest resolution. Video Only still never saves a file with sound in it. YouTube picks the same formats as before.</li>
+      <li><strong>Best available</strong> is a new Resolution choice with no limit. 1080p is still the default.</li>
+      <li><strong>Clearer messages</strong> when no format fits, instead of telling you to update yt-dlp. A failed download&rsquo;s tooltip shows yt-dlp&rsquo;s own error, and right-click, Copy Error copies it.</li>
+      <li>Audio Only with MP3, AAC or Opus also takes the sound from a file that holds both. Source (no transcode) still saves the audio stream as it comes, and says to choose a format when a site has no audio-only stream.</li>
+      </ul>
+      <p class="more">Fixes issues #22 and #23.</p>
+    </article>
     <article class="release" id="v2-2-1">
       <header>
         <h2>Downer 2.2.1</h2>

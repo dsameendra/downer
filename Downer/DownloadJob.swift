@@ -13,6 +13,8 @@ import Foundation
 struct JobOptions: Equatable {
     var type: DownloadType
     var resolution: String
+    /// "best": no height limit (Resolution → Best available).
+    static let bestResolution = "best"
     var container: String
     var audioQuality: String
     var audioFormat: String
@@ -83,6 +85,9 @@ struct DownloadJob: Identifiable, Equatable {
     var speed: String?
     /// Why it failed, in one line.
     var detail: String?
+    /// yt-dlp's own last error, when `detail` is a hint written in its place (shown in the row's tooltip and
+    /// copied by Copy Error). In memory only: never stored or logged.
+    var errorLine: String?
     /// Set when the link is a playlist.
     var playlist: PlaylistProgress?
     /// True until the link has been looked up; a job waits for this before it starts.

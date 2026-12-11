@@ -15,30 +15,38 @@ struct FormatOptionsTests {
             compatibilityH264: h264, extraArguments: extra)
     }
 
+    // The selectors, written out once (720 or 1080 limit), so each test reads as the command line it expects.
+    private static let sortVideo = "vcodec:h264,lang,quality,res,fps,hdr:12"
+    private static let sortBoth = "vcodec:h264,lang,quality,res,fps,hdr:12,acodec:aac"
+    private static func both(_ h: Int, h264: Bool = false, audio: String = "+ba") -> String {
+        "bv[height<=?\(h)]\(audio)/b[height<=?\(h)]"
+            + (h264 ? "/wv*[vcodec~='^(avc|h264)']\(audio)" : "") + "/wv*\(audio)/w"
+    }
+    private static func video(_ h: Int, h264: Bool = false) -> String {
+        "bv[height<=?\(h)]" + (h264 ? "/wv[vcodec~='^(avc|h264)']" : "") + "/wv"
+    }
+
     // MARK: H.264
 
     @Test func bothDefaultKeepsChosenContainer() {
         let a = YtDlpArguments.formatArguments(for: options(.both))
-        #expect(a == ["-f", "bestvideo[height<=1080]+bestaudio", "--merge-output-format", "mkv"])
+        #expect(a == ["-f", Self.both(1080), "--merge-output-format", "mkv", "--remux-video", "mkv"])
     }
 
     @Test func bothH264ForcesMp4AndSorts() {
         let a = YtDlpArguments.formatArguments(for: options(.both, h264: true))
         #expect(a == [
-            "-f", "bestvideo[height<=1080]+bestaudio",
+            "-f", Self.both(1080, h264: true),
             "--merge-output-format", "mp4",
-            "-S", "vcodec:h264,lang,quality,res,fps,hdr:12,acodec:aac",
+            "-S", Self.sortBoth,
         ])
     }
 
     @Test func videoDefaultAndH264() {
         let off = YtDlpArguments.formatArguments(for: options(.video, resolution: "720"))
-        #expect(off == ["-f", "bestvideo[height<=720][acodec=none]", "--remux-video", "mkv"])
+        #expect(off == ["-f", Self.video(720), "--remux-video", "mkv"])
         let on = YtDlpArguments.formatArguments(for: options(.video, h264: true, resolution: "720"))
-        #expect(on == [
-            "-f", "bestvideo[height<=720][acodec=none]", "--remux-video", "mp4",
-            "-S", "vcodec:h264,lang,quality,res,fps,hdr:12",
-        ])
+        #expect(on == ["-f", Self.video(720, h264: true), "--remux-video", "mp4", "-S", Self.sortVideo])
     }
 
     @Test func h264OverridesChosenContainer() {
@@ -48,22 +56,16 @@ struct FormatOptionsTests {
 
     @Test func movNeedsH264AndAac() {
         let both = YtDlpArguments.formatArguments(for: options(.both, container: "mov"))
-        #expect(both == [
-            "-f", "bestvideo[height<=1080]+bestaudio", "--merge-output-format", "mov",
-            "-S", "vcodec:h264,lang,quality,res,fps,hdr:12,acodec:aac",
-        ])
+        #expect(both == ["-f", Self.both(1080, h264: true), "--merge-output-format", "mov", "-S", Self.sortBoth])
         let video = YtDlpArguments.formatArguments(for: options(.video, resolution: "720", container: "mov"))
-        #expect(video == [
-            "-f", "bestvideo[height<=720][acodec=none]", "--remux-video", "mov",
-            "-S", "vcodec:h264,lang,quality,res,fps,hdr:12",
-        ])
+        #expect(video == ["-f", Self.video(720, h264: true), "--remux-video", "mov", "-S", Self.sortVideo])
     }
 
     @Test func webmMergeFallsBackToMkv() {
         let both = YtDlpArguments.formatArguments(for: options(.both, container: "webm"))
-        #expect(both == ["-f", "bestvideo[height<=1080]+bestaudio", "--merge-output-format", "webm/mkv"])
+        #expect(both == ["-f", Self.both(1080), "--merge-output-format", "webm/mkv"])
         let video = YtDlpArguments.formatArguments(for: options(.video, resolution: "720", container: "webm"))
-        #expect(video == ["-f", "bestvideo[height<=720][acodec=none]", "--remux-video", "webm"])
+        #expect(video == ["-f", Self.video(720), "--remux-video", "webm"])
     }
 
     @Test func mp4AndMkvStayUnsorted() {
@@ -76,6 +78,85 @@ struct FormatOptionsTests {
         #expect(
             YtDlpArguments.formatArguments(for: options(.audio, h264: true))
                 == YtDlpArguments.formatArguments(for: options(.audio)))
+    }
+
+    // MARK: fallbacks (#22) and Best available (#23)
+
+    /// A site with only combined files, or with a height yt-dlp does not know, still downloads: `<=?` lets an
+    /// unknown height through, `b[…]` takes a combined file, and `wv*…/w` the smallest one above the limit.
+    @Test func bothFallsBackToCombinedAndAboveTheLimit() {
+        let f = YtDlpArguments.formatArguments(for: options(.both, resolution: "720", container: "mp4"))[1]
+        #expect(f == "bv[height<=?720]+ba/b[height<=?720]/wv*+ba/w")
+        #expect(!f.contains("height<=7"))  // never the strict form that drops unknown heights
+    }
+
+    /// Best available has no height limit: yt-dlp's own default selector, the chosen container and sorts kept.
+    @Test func bestAvailableHasNoLimit() {
+        let best = JobOptions.bestResolution
+        #expect(best == "best")
+        #expect(YtDlpArguments.formatArguments(for: options(.both, resolution: best, container: "mp4")) == [
+            "-f", "bv*+ba/b", "--merge-output-format", "mp4"])
+        #expect(YtDlpArguments.formatArguments(for: options(.both, h264: true, resolution: best)) == [
+            "-f", "bv*+ba/b", "--merge-output-format", "mp4", "-S", Self.sortBoth])
+        #expect(YtDlpArguments.formatArguments(for: options(.both, resolution: best, container: "webm")) == [
+            "-f", "bv*+ba/b", "--merge-output-format", "webm/mkv"])
+        #expect(YtDlpArguments.formatArguments(for: options(.video, resolution: best)) == [
+            "-f", "bv", "--remux-video", "mkv"])
+        #expect(YtDlpArguments.formatArguments(for: options(.video, resolution: best, container: "mov")) == [
+            "-f", "bv", "--remux-video", "mov", "-S", Self.sortVideo])
+        for type in DownloadType.allCases {
+            #expect(!YtDlpArguments.formatArguments(for: options(type, resolution: best)).joined().contains("height"))
+        }
+    }
+
+    /// Video Only never falls back to a combined file (it would bring sound with it): every choice is `bv`/`wv`.
+    @Test func videoOnlyNeverTakesACombinedFile() {
+        for res in ["720", JobOptions.bestResolution] {
+            for h264 in [false, true] {
+                let f = YtDlpArguments.formatArguments(for: options(.video, h264: h264, resolution: res))[1]
+                for choice in f.split(separator: "/") {
+                    #expect(choice.hasPrefix("bv[") || choice.hasPrefix("wv[") || choice == "bv" || choice == "wv",
+                            "\(choice)")
+                }
+            }
+        }
+    }
+
+    /// A Resolution value that is neither a number nor "best" (an odd value left in the settings) means 1080.
+    @Test func oddResolutionMeansTheDefault() {
+        for odd in ["", "garbage", "0", "-720", "1080p", "Best"] {
+            #expect(YtDlpArguments.maxHeight(odd) == 1080, "\(odd)")
+            #expect(YtDlpArguments.formatArguments(for: options(.both, resolution: odd))
+                == YtDlpArguments.formatArguments(for: options(.both, resolution: "1080")), "\(odd)")
+        }
+        #expect(YtDlpArguments.maxHeight("4320") == 4320)
+        #expect(YtDlpArguments.maxHeight("240") == 240)
+        #expect(YtDlpArguments.maxHeight(JobOptions.bestResolution) == nil)
+    }
+
+    private func audio(quality: String, format: String = "source", type: DownloadType = .audio) -> [String] {
+        var o = options(type, container: "mp4")
+        o.audioQuality = quality
+        o.audioFormat = format
+        return YtDlpArguments.formatArguments(for: o)
+    }
+
+    /// Audio Only with a format chosen takes audio-only streams, else a combined file that has sound, and
+    /// extracts the audio. Source never extracts, so it takes audio-only streams only.
+    @Test func audioOnlyFallsBackToACombinedFileAndExtracts() {
+        // Source: audio-only streams as they came, no ffmpeg step (as in 2.2.1)
+        #expect(audio(quality: "source") == ["-f", "ba"])
+        #expect(audio(quality: "70k") == ["-f", "ba[abr<=?70]/ba"])
+        #expect(audio(quality: "128k", format: "mp3") == [
+            "-f", "ba[abr<=?128]/ba/b[acodec!=?none]", "--extract-audio", "--audio-format", "mp3",
+            "--audio-quality", "128k"])
+    }
+
+    /// A bitrate limit lets an unknown bitrate through (`<=?`) and falls back to the best audio above it.
+    @Test func audioLimitAllowsUnknownBitrateInVideoToo() {
+        #expect(audio(quality: "128k", type: .both)[1] == Self.both(1080, audio: "+(ba[abr<=?128]/ba)"))
+        #expect(audio(quality: "source", type: .both)[1] == Self.both(1080))
+        #expect(!audio(quality: "50k").joined().contains("abr<=5"))
     }
 
     // MARK: tokenize
